@@ -76,3 +76,28 @@ Everything saves neatly into subfolders under your selected **Default Download F
 - Windows PowerShell 5.1 (built-in)
 - `yt-dlp.exe`, `ffmpeg.exe`, and `ffprobe.exe` (included in Releases, not in Git)
 - Optional: Node.js or Deno (auto-detected for YouTube JS signature support)
+
+---
+
+## Windows Defender / SmartScreen Note
+
+Because **TubeMon** is a free, open-source project without a paid EV code-signing certificate, **Windows Defender or SmartScreen** may show a false-positive warning on `TubeMon.exe` or `TubeMon-Setup-v1.0.0.exe` (since the launcher starts the PowerShell WPF UI cleanly without a console window).
+
+- **100% Open Source:** Every line of code is inspectable right in this repo:
+  - Main app: `tools/youtube-downloader.ps1`
+  - GUI launcher: `tools/TubeMonLauncher.cs`
+  - Installer source: `installer/TubeMonSetup.cs`
+- **Alternative launch:** You can also run **`Start TubeMon.bat`** directly if Defender blocks `TubeMon.exe`.
+- **If Defender removes a file:** Open **Windows Security → Protection history → Restore / Allow on device**, or add the TubeMon folder to **Exclusions**.
+
+### v1.0.0 SHA-256 Checksums
+| File | SHA-256 |
+|---|---|
+| `TubeMon-Setup-v1.0.0.exe` | `d023252edb0ba6a8199be515ae548ca74fdf629f2be6a083eb893ace554c7156` |
+| `TubeMon-Portable-v1.0.0.zip` | `1db7e0b52e1be3b0a8e49da351318fd003777cf5fbf615a62238fc74f17a276c` |
+| `TubeMon.exe` | `55bf285a818c87aa3a22a8ec9261890af250deb79284d72ebc4ac0ca704f9f14` |
+
+Verify on Windows PowerShell:
+```powershell
+Get-FileHash .\TubeMon-Setup-v1.0.0.exe -Algorithm SHA256
+```
