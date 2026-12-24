@@ -2034,6 +2034,29 @@ function Apply-UiTheme {
                                         <TextBlock Text="ENGINES &amp; UPDATES" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
                                     </StackPanel>
 
+                                    <!-- TubeMon App row -->
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="AppVersionText" Text="TubeMon App: v1.0.0" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                                            <TextBlock x:Name="AppUpdateStatus" Text="Check GitHub for latest version" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="OpenAppReleaseButton" Style="{StaticResource SecondaryButton}" Height="34" Padding="13,0" Margin="0,0,6,0" Visibility="Collapsed" Content="Get Update"/>
+                                            <Button x:Name="CheckAppUpdateButton" Style="{StaticResource PrimaryButton}" Height="34" Padding="15,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="11" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Check Update" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Opacity="0.45" Margin="0,0,0,12"/>
+
                                     <!-- yt-dlp row -->
                                     <Grid Margin="0,0,0,12">
                                         <Grid.ColumnDefinitions>
@@ -5709,6 +5732,69 @@ try {
     }
 }
 
+$script:AppVersion = '1.0.0'
+$script:AppRepoReleasesApi = 'https://api.github.com/repos/hariharamajhi/TubeMon/releases/latest'
+$script:AppRepoReleasesPage = 'https://github.com/hariharamajhi/TubeMon/releases'
+$script:LatestAppReleaseUrl = ''
+
+function Start-AppUpdateCheck {
+    if ($script:CurrentProcess -or $script:MusicLinkTask) { return }
+    $script:UpdateOutput.Clear()
+    $script:Cancelled = $false
+    Set-UiBusy $true
+    Set-ProgressIndeterminate $true
+    if ($script:AppUpdateStatus) {
+        $script:AppUpdateStatus.Text = 'Checking GitHub Releases...'
+        $script:AppUpdateStatus.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'MutedBrush')
+    }
+    Set-Status 'Checking for TubeMon updates...'
+    Write-Log 'Checking GitHub Releases for latest TubeMon version...'
+
+    $apiUrl = $script:AppRepoReleasesApi
+    $curlExe = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::System)) 'curl.exe'
+    $psCmd = @"
+`$ErrorActionPreference = 'Stop'
+`$ProgressPreference = 'SilentlyContinue'
+`$curl = '$($curlExe.Replace("'", "''"))'
+`$url = '$($apiUrl.Replace("'", "''"))'
+try {
+    if (Test-Path -LiteralPath `$curl -PathType Leaf) {
+        `$json = (& `$curl -4 -sS -L --max-time 12 -H 'User-Agent: TubeMon/1.0' -H 'Accept: application/vnd.github+json' `$url | Out-String)
+    } else {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        `$wc = New-Object System.Net.WebClient
+        `$wc.Headers[[System.Net.HttpRequestHeader]::UserAgent] = 'TubeMon/1.0'
+        `$json = `$wc.DownloadString(`$url)
+        `$wc.Dispose()
+    }
+    if (`$json -match '"message"\s*:\s*"Not Found"') {
+        Write-Output 'APP_NO_RELEASE'
+        exit 0
+    }
+    `$obj = ConvertFrom-Json -InputObject `$json
+    `$tag = ([string]`$obj.tag_name).Trim()
+    `$html = ([string]`$obj.html_url).Trim()
+    if (-not `$tag) { Write-Output 'APP_NO_RELEASE'; exit 0 }
+    Write-Output ("APP_RELEASE|" + `$tag + "|" + `$html)
+} catch {
+    Write-Output ("APP_CHECK_ERR|" + `$_.Exception.Message)
+    exit 1
+}
+"@
+    try {
+        $psExe = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::System)) 'WindowsPowerShell\v1.0\powershell.exe'
+        if (-not (Test-Path -LiteralPath $psExe -PathType Leaf)) { $psExe = 'powershell.exe' }
+        $tempScript = Join-Path ([System.IO.Path]::GetTempPath()) ('tubemon-appchk-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+        [System.IO.File]::WriteAllText($tempScript, $psCmd, (New-Object System.Text.UTF8Encoding($false)))
+        Start-BackgroundProcess -Kind 'app-update' -Executable $psExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tempScript)
+    } catch {
+        Set-ProgressIndeterminate $false
+        Set-UiBusy $false
+        if ($script:AppUpdateStatus) { $script:AppUpdateStatus.Text = 'Update check could not start.' }
+        Show-UiError $_ 'Could not check TubeMon updates'
+    }
+}
+
 function Start-YtDlpVersionCheck {
     if ($script:CurrentProcess -or $script:MusicLinkTask) { return }
     if (-not (Test-Path -LiteralPath $script:YtDlp -PathType Leaf)) {
@@ -5760,6 +5846,10 @@ function Drain-ProcessOutput {
             elseif (-not [string]::IsNullOrWhiteSpace($line)) { Write-Log $line }
         } elseif ($script:CurrentKind -eq 'version') {
             if ($entry.Stream -eq 'out' -and -not [string]::IsNullOrWhiteSpace($line)) { $script:UpdateOutput.Add($line.Trim()) }
+        } elseif ($script:CurrentKind -eq 'app-update') {
+            if ($line -match '^(#< CLIXML|<Objs|</Objs)') { continue }
+            $script:UpdateOutput.Add($line)
+            if (-not [string]::IsNullOrWhiteSpace($line) -and $line -notmatch '^APP_') { Write-Log $line }
         } elseif ($script:CurrentKind -eq 'video-mux') {
             if ($line -match '^(#< CLIXML|<Objs|</Objs)') { continue }
             $script:UpdateOutput.Add($line)
@@ -5937,6 +6027,55 @@ function Complete-CurrentProcess {
         } else {
             if ($script:TrimPlayerStatus) { $script:TrimPlayerStatus.Text = 'Preview convert failed — you can still trim with sliders.' }
             Set-Status 'Could not convert preview.'
+        }
+        return
+    }
+    if ($kind -eq 'app-update') {
+        Set-ProgressIndeterminate $false
+        Set-UiBusy $false
+        $outText = [string]::Join([Environment]::NewLine, $script:UpdateOutput.ToArray())
+        if ($outText -match 'APP_RELEASE\|(?<tag>[^|\r\n]+)\|(?<url>[^\r\n]*)') {
+            $rawTag = $Matches.tag.Trim()
+            $cleanTag = $rawTag.TrimStart('v', 'V')
+            $relUrl = if ($Matches.url.Trim()) { $Matches.url.Trim() } else { $script:AppRepoReleasesPage }
+            $isNewer = $false
+            try {
+                $vRemote = [version]($cleanTag -replace '[^0-9\.]', '')
+                $vLocal  = [version]$script:AppVersion
+                $isNewer = ($vRemote -gt $vLocal)
+            } catch {
+                $isNewer = ($cleanTag -ne $script:AppVersion)
+            }
+            if ($isNewer) {
+                $script:LatestAppReleaseUrl = $relUrl
+                if ($script:OpenAppReleaseButton) { $script:OpenAppReleaseButton.Visibility = 'Visible' }
+                if ($script:AppUpdateStatus) {
+                    $script:AppUpdateStatus.Text = ('New update available: v' + $cleanTag + '!')
+                    $script:AppUpdateStatus.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'SuccessBrush')
+                }
+                Set-Status ('TubeMon v' + $cleanTag + ' is available! Click Get Update in Settings.')
+                Write-Log ('New TubeMon release found: ' + $rawTag + ' (' + $relUrl + ')')
+            } else {
+                if ($script:OpenAppReleaseButton) { $script:OpenAppReleaseButton.Visibility = 'Collapsed' }
+                if ($script:AppUpdateStatus) {
+                    $script:AppUpdateStatus.Text = ('Up to date! (v' + $script:AppVersion + ')')
+                    $script:AppUpdateStatus.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'SuccessBrush')
+                }
+                Set-Status ('TubeMon v' + $script:AppVersion + ' is up to date!')
+            }
+        } elseif ($outText -match 'APP_NO_RELEASE') {
+            if ($script:OpenAppReleaseButton) { $script:OpenAppReleaseButton.Visibility = 'Collapsed' }
+            if ($script:AppUpdateStatus) {
+                $script:AppUpdateStatus.Text = ('You are on v' + $script:AppVersion + ' (no releases published yet).')
+                $script:AppUpdateStatus.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'MutedBrush')
+            }
+            Set-Status ('TubeMon v' + $script:AppVersion + ' — no newer GitHub release found.')
+        } else {
+            if ($script:AppUpdateStatus) {
+                $script:AppUpdateStatus.Text = 'Could not check GitHub updates (check internet).'
+                $script:AppUpdateStatus.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'DangerBrush')
+            }
+            Set-Status 'Could not check for TubeMon updates.'
         }
         return
     }
@@ -7551,6 +7690,10 @@ $script:ThemeBox                = $script:Window.FindName('ThemeBox')
 $script:YtDlpVersionText        = $script:Window.FindName('YtDlpVersionText')
 $script:YtDlpUpdateStatus       = $script:Window.FindName('YtDlpUpdateStatus')
 $script:CheckUpdateButton       = $script:Window.FindName('CheckUpdateButton')
+$script:AppVersionText          = $script:Window.FindName('AppVersionText')
+$script:AppUpdateStatus         = $script:Window.FindName('AppUpdateStatus')
+$script:CheckAppUpdateButton    = $script:Window.FindName('CheckAppUpdateButton')
+$script:OpenAppReleaseButton    = $script:Window.FindName('OpenAppReleaseButton')
 $script:FfmpegVersionText       = $script:Window.FindName('FfmpegVersionText')
 $script:FfmpegUpdateStatus      = $script:Window.FindName('FfmpegUpdateStatus')
 $script:CheckFfmpegUpdateButton = $script:Window.FindName('CheckFfmpegUpdateButton')
@@ -8457,6 +8600,13 @@ $script:UrlBox.Add_KeyDown({
 
 $script:RefreshButton.Add_Click({ try { Start-MetadataRequest } catch { Show-UiError $_ 'Refresh failed' } })
 $script:CheckUpdateButton.Add_Click({ try { Start-YtDlpUpdate } catch { Set-ProgressIndeterminate $false; Set-UiBusy $false; Show-UiError $_ 'Update failed' } })
+$script:CheckAppUpdateButton.Add_Click({ try { Start-AppUpdateCheck } catch { Set-ProgressIndeterminate $false; Set-UiBusy $false; Show-UiError $_ 'App update check failed' } })
+$script:OpenAppReleaseButton.Add_Click({
+    try {
+        $u = if ($script:LatestAppReleaseUrl) { $script:LatestAppReleaseUrl } else { $script:AppRepoReleasesPage }
+        Start-Process -FilePath $u
+    } catch { Show-UiError $_ 'Could not open release page' }
+})
 $script:CheckFfmpegUpdateButton.Add_Click({ try { Start-FfmpegUpdate } catch { Set-ProgressIndeterminate $false; Set-UiBusy $false; Show-UiError $_ 'FFmpeg update failed' } })
 $script:ChannelProfileButton.Add_Click({
     try {
@@ -8619,6 +8769,35 @@ $script:Window.Dispatcher.Add_UnhandledException({
 
 try {
     Update-OutputControls
+    # Set unique AppUserModelID + Win32 & WPF multi-res icon BEFORE ShowDialog so taskbar shows TubeMon TM logo (not PowerShell!)
+    try {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class TubeMonTaskbar {
+    [DllImport("shell32.dll", SetLastError = true)]
+    public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
+}
+"@ -ErrorAction SilentlyContinue
+        [void][TubeMonTaskbar]::SetCurrentProcessExplicitAppUserModelID('TubeMon.Studio.App')
+    } catch { }
+    $appIcoPath = Join-Path $PSScriptRoot 'tubemon.ico'
+    if (Test-Path -LiteralPath $appIcoPath -PathType Leaf) {
+        try {
+            $script:Window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create((New-Object System.Uri($appIcoPath, [System.UriKind]::Absolute)))
+        } catch { }
+        $script:Window.Add_SourceInitialized({
+            try {
+                Add-Type -AssemblyName System.Drawing
+                $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($script:Window)).Handle
+                $icoObj = New-Object System.Drawing.Icon($appIcoPath)
+                [void][TubeMonTaskbar]::SendMessage($hwnd, 0x0080, [IntPtr]0, $icoObj.Handle) # ICON_SMALL
+                [void][TubeMonTaskbar]::SendMessage($hwnd, 0x0080, [IntPtr]1, $icoObj.Handle) # ICON_BIG
+            } catch { }
+        })
+    }
     [void]$script:Window.ShowDialog()
 } catch {
     Write-Diagnostic ('ShowDialog exception detail: ' + $_.ToString() + ' | ' + [string]$_.ScriptStackTrace)
