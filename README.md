@@ -10,6 +10,19 @@ Download videos, audio, thumbnails, avatars, subtitles, and lyrics from **1,700+
 
 ---
 
+## Screenshots
+
+### Studio (Downloader)
+![TubeMon Studio](docs/screenshots/studio.png)
+
+### Video Studio
+![TubeMon Video Studio](docs/screenshots/video-studio.png)
+
+### Audio Studio
+![TubeMon Audio Studio](docs/screenshots/audio-studio.png)
+
+---
+
 ## Features
 
 ### 1. Studio (Downloader)
